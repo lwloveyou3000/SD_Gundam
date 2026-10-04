@@ -104,8 +104,9 @@
             0.88,
             0.12
           ],
-          "threshold": 0.72,
-          "method": "gray"
+          "threshold": 0.9,
+          "method": "gray",
+          "foreground_only": true
         }
       ]
     },

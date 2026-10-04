@@ -27,6 +27,7 @@ class _Anchor:
     allow_pulse: bool
     variants: tuple[tuple[float, np.ndarray, np.ndarray], ...]
     group: int = 0
+    foreground_only: bool = False
 
 
 def _gray(frame: np.ndarray) -> np.ndarray:
@@ -109,6 +110,11 @@ class ScreenDetector:
                     raise ValueError(f"不支持的匹配方法：{method}")
                 if method == "white_text" and (name not in {"prepare", "sortie"} or anchor_name != "header"):
                     raise ValueError("white_text 只允许用于 prepare/sortie 的 header 文字模板")
+                foreground_only = template.get("foreground_only", False)
+                if not isinstance(foreground_only, bool):
+                    raise ValueError("foreground_only 必须是布尔值")
+                if foreground_only and (name != "battle_intro" or anchor_name != "header" or method != "gray" or allow_pulse):
+                    raise ValueError("foreground_only 只允许用于 battle_intro 的严格灰度 header")
                 roi = tuple(template["search_roi"])
                 if (len(roi) != 4 or any(not math.isfinite(v) or not 0 <= v <= 1 for v in roi)
                         or roi[0] >= roi[2] or roi[1] >= roi[3]):
@@ -118,6 +124,8 @@ class ScreenDetector:
                     raise ValueError("匹配阈值必须介于 0 和 1 之间")
                 if method == "white_text" and threshold < 0.88:
                     raise ValueError("white_text 的字形和前景亮度阈值不得低于 0.88")
+                if foreground_only and threshold < 0.90:
+                    raise ValueError("foreground_only 字形阈值不得低于0.90")
                 variants = []
                 for scale in (0.90, 0.95, 1.0, 1.05, 1.10):
                     width = max(2, round(loaded.shape[1] * scale))
@@ -125,6 +133,8 @@ class ScreenDetector:
                     resized = cv2.resize(loaded, (width, height), interpolation=cv2.INTER_LINEAR)
                     pixels = _gray(resized)
                     gray_pixels = pixels
+                    if foreground_only and np.count_nonzero(gray_pixels >= 200) < 20:
+                        raise ValueError(f"模板没有足够的亮文字核心：{path.name}")
                     if method == "edge":
                         pixels = _edge(pixels)
                         # Ignore the crop perimeter: Canny there sees different
@@ -141,7 +151,7 @@ class ScreenDetector:
                     if float(pixels.std()) < 1.0:
                         raise ValueError(f"模板没有足够的文字/边缘特征：{path.name}")
                     variants.append((scale, pixels, gray_pixels))
-                anchors.append(_Anchor(anchor_name, roi, threshold, method, allow_pulse, tuple(variants), group_index))
+                anchors.append(_Anchor(anchor_name, roi, threshold, method, allow_pulse, tuple(variants), group_index, foreground_only))
             if not anchors:
                 raise ValueError(f"页面 {name} 至少需要一个模板")
             if any(anchor.allow_pulse for anchor in anchors):
@@ -151,6 +161,10 @@ class ScreenDetector:
                 if not any(anchor.name == "button" and anchor.method in {"gray", "edge"}
                            and not anchor.allow_pulse for anchor in anchors):
                     raise ValueError("white_text 标题必须包含严格检查外观的 button 模板")
+            if any(anchor.foreground_only for anchor in anchors):
+                if sum(anchor.foreground_only for anchor in anchors) != 1 or not any(
+                        anchor.name in {"button", "action"} and anchor.method in {"gray", "edge"} for anchor in anchors):
+                    raise ValueError("foreground_only 标志必须单独设置，并伴随TAP字形验证")
             self.states.append({"name": name, "label": item.get("label", name), "tap": tap, "anchors": anchors})
         if not self.states:
             raise ValueError("配置没有任何页面模板")
@@ -203,9 +217,16 @@ class ScreenDetector:
                     contrast = min(ratio, 1.0 / ratio) if ratio > 0 else 0.0
                     mean_delta = float(gray_patch.mean()) - float(gray_template.mean())
                     luminance = max(0.0, 1.0 - abs(mean_delta) / 128.0)
-                    visibility_ok = 0.4 <= ratio <= 1.8 and luminance >= 0.5
+                    contrast_ceiling = 2.2 if anchor.allow_pulse else 1.8
+                    visibility_ok = 0.4 <= ratio <= contrast_ceiling and luminance >= 0.5
                     foreground_luminance = None
-                    if anchor.method == "white_text":
+                    if anchor.foreground_only:
+                        foreground = gray_template >= 200
+                        foreground_ratio = float(gray_patch[foreground].mean()) / max(float(gray_template[foreground].mean()), 1.0)
+                        foreground_luminance = min(foreground_ratio, 1.0 / foreground_ratio) if foreground_ratio > 0 else 0.0
+                        visibility_ok = math.isfinite(foreground_luminance) and foreground_luminance >= .85
+                        score = correlation if visibility_ok else 0.0
+                    elif anchor.method == "white_text":
                         # The title backdrop belongs to the stage. Check only
                         # bright stroke cores for unchanged foreground opacity;
                         # normalized shape alone could accept a dimmed modal.
@@ -241,6 +262,7 @@ class ScreenDetector:
                 anchor_details.append({"name": anchor.name, "score": round(best, 4), "threshold": anchor.threshold,
                                        "location": location, "scale": matched_scale, "method": anchor.method,
                                        "allow_pulse": anchor.allow_pulse, "group": anchor.group,
+                                       "foreground_only": anchor.foreground_only,
                                        **best_metrics, "raw_best": raw_best})
             confidence = max(min(scores) for scores in group_scores.values())
             anchors_pass = any(group_passes.values())
