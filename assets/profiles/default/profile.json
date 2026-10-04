@@ -240,6 +240,46 @@
           "threshold": 0.72,
           "method": "gray"
         }
+      ],
+      "alternative_templates": [
+        [
+          {
+            "name": "auto",
+            "path": "battle_auto.png",
+            "search_roi": [
+              0.72,
+              0.0,
+              0.88,
+              0.1
+            ],
+            "threshold": 0.74,
+            "method": "gray"
+          },
+          {
+            "name": "hp",
+            "path": "battle_hp.png",
+            "search_roi": [
+              0.55,
+              0.16,
+              0.64,
+              0.225
+            ],
+            "threshold": 0.85,
+            "method": "gray"
+          },
+          {
+            "name": "en",
+            "path": "battle_en.png",
+            "search_roi": [
+              0.64,
+              0.16,
+              0.72,
+              0.225
+            ],
+            "threshold": 0.85,
+            "method": "gray"
+          }
+        ]
       ]
     }
   ]

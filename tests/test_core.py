@@ -801,7 +801,8 @@ def copy_actual_profile(tmp_path, enable_pulse):
     source = root / "assets" / "profiles" / "default"
     profile = json.loads((source / "profile.json").read_text(encoding="utf-8-sig"))
     for page in profile["states"]:
-        for anchor in page["templates"]:
+        for anchor in [anchor for group in [page["templates"], *page.get("alternative_templates", [])]
+                       for anchor in group]:
             shutil.copyfile(source / anchor["path"], tmp_path / anchor["path"])
             if page["name"] == "battle_intro" and anchor["name"] == "button":
                 anchor["allow_pulse"] = enable_pulse

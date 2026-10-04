@@ -26,6 +26,7 @@ class _Anchor:
     method: str
     allow_pulse: bool
     variants: tuple[tuple[float, np.ndarray, np.ndarray], ...]
+    group: int = 0
 
 
 def _gray(frame: np.ndarray) -> np.ndarray:
@@ -75,7 +76,22 @@ class ScreenDetector:
             if name == "battle":
                 tap = None
             anchors = []
-            for template in item.get("templates", []):
+            alternatives = item.get("alternative_templates", [])
+            if not isinstance(alternatives, list) or any(not isinstance(group, list) or len(group) < 3 for group in alternatives):
+                raise ValueError("备用战斗标志必须是至少三个模板组成的列表")
+            if alternatives and name != "battle":
+                raise ValueError("备用模板组只允许用于无点击操作的 battle 页面")
+            groups = [item.get("templates", []), *alternatives]
+            if any(not group for group in groups):
+                raise ValueError(f"页面 {name} 的模板组不能为空")
+            for index, group in enumerate(groups[1:], 1):
+                if not any(template.get("name") == "auto" for template in group):
+                    raise ValueError("备用战斗模板组必须包含 auto 标志")
+                names = [template.get("name", Path(template["path"]).stem) for template in group]
+                paths = [str((self.profile_dir / template["path"]).resolve()) for template in group]
+                if len(set(names)) != len(names) or len(set(paths)) != len(paths):
+                    raise ValueError("备用战斗模板组必须包含相互独立的标志")
+            for group_index, template in ((index, template) for index, group in enumerate(groups) for template in group):
                 anchor_name = template.get("name", Path(template["path"]).stem)
                 allow_pulse = template.get("allow_pulse", False)
                 if not isinstance(allow_pulse, bool):
@@ -125,7 +141,7 @@ class ScreenDetector:
                     if float(pixels.std()) < 1.0:
                         raise ValueError(f"模板没有足够的文字/边缘特征：{path.name}")
                     variants.append((scale, pixels, gray_pixels))
-                anchors.append(_Anchor(anchor_name, roi, threshold, method, allow_pulse, tuple(variants)))
+                anchors.append(_Anchor(anchor_name, roi, threshold, method, allow_pulse, tuple(variants), group_index))
             if not anchors:
                 raise ValueError(f"页面 {name} 至少需要一个模板")
             if any(anchor.allow_pulse for anchor in anchors):
@@ -153,8 +169,8 @@ class ScreenDetector:
         matches = []
         candidates = []
         for state in self.states:
-            scores = []
-            anchors_pass = True
+            group_scores = {}
+            group_passes = {}
             anchor_details = []
             for anchor in state["anchors"]:
                 if anchor.method == "edge" and edges is None:
@@ -220,13 +236,18 @@ class ScreenDetector:
                         location = [x1 + position[0], y1 + position[1]]
                         matched_scale = scale
                         best_metrics = metrics
-                scores.append(best)
-                anchors_pass = anchors_pass and best >= anchor.threshold
+                group_scores.setdefault(anchor.group, []).append(best)
+                group_passes[anchor.group] = group_passes.get(anchor.group, True) and best >= anchor.threshold
                 anchor_details.append({"name": anchor.name, "score": round(best, 4), "threshold": anchor.threshold,
                                        "location": location, "scale": matched_scale, "method": anchor.method,
-                                       "allow_pulse": anchor.allow_pulse, **best_metrics, "raw_best": raw_best})
-            confidence = min(scores)
+                                       "allow_pulse": anchor.allow_pulse, "group": anchor.group,
+                                       **best_metrics, "raw_best": raw_best})
+            confidence = max(min(scores) for scores in group_scores.values())
+            anchors_pass = any(group_passes.values())
             details = {"state": state["name"], "confidence": confidence, "matched": anchors_pass, "anchors": anchor_details}
+            if len(group_scores) > 1:
+                details["groups"] = [{"group": group, "confidence": min(scores), "matched": group_passes[group]}
+                                     for group, scores in group_scores.items()]
             matches.append(details)
             if anchors_pass:
                 candidates.append((state, confidence))
