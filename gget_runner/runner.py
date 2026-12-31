@@ -26,6 +26,7 @@ LABELS = {"prepare": "关卡准备", "sortie": "出击准备", "sortie_confirm":
 NEXT = {"prepare": "sortie", "sortie": "battle_intro", "sortie_confirm": "battle_intro", "sortie_download": "battle_intro", "battle_intro": "score",
         "score": "experience", "experience": "reward", "reward": "battle_intro"}
 START_PAGES = {"prepare", "sortie", "battle_intro", "battle"}
+SCREENSHOT_TIMEOUT_LIMIT = 3
 
 
 @dataclass(frozen=True)
@@ -227,12 +228,12 @@ class BotRunner:
         self._foreground_checked_at = time.monotonic() if foreground else -math.inf
         return foreground
 
-    def _diagnostic(self, reason: str) -> str:
+    def _diagnostic(self, reason: str, *, capture_if_missing: bool = True) -> str:
         directory = Path(self.config.diagnostics_dir)
         directory.mkdir(parents=True, exist_ok=True)
         stem = datetime.now().strftime("error_%Y%m%d_%H%M%S_%f")
         frame = self._last_frame
-        if frame is None:
+        if frame is None and capture_if_missing:
             try:
                 frame = self.adb.screenshot()
             except Exception:
@@ -259,6 +260,7 @@ class BotRunner:
         sortie_confirm_allowed = False
         sortie_download_allowed = False
         download_waiting = False
+        screenshot_timeouts = 0
         result_message = "已停止"
         try:
             self._event("log", "开始识别关卡；请确保游戏已开启 AUTO")
@@ -282,7 +284,26 @@ class BotRunner:
                     continue
                 if not foreground:
                     raise RuntimeError("游戏不在前台，请返回游戏后重新启动")
-                frame = self.adb.screenshot()
+                capture_started = time.monotonic()
+                try:
+                    frame = self.adb.screenshot()
+                except AdbTimeoutError as exc:
+                    if self._stop.is_set():
+                        break
+                    # Capture is read-only. Preserve the round and the expected
+                    # page, but require fresh frames and a fresh focus check.
+                    phase_started += time.monotonic() - capture_started
+                    stable_state, stable_count = None, 0
+                    self._foreground_checked_at = -math.inf
+                    screenshot_timeouts += 1
+                    if screenshot_timeouts >= SCREENSHOT_TIMEOUT_LIMIT:
+                        raise AdbTimeoutError(f"截图连续{SCREENSHOT_TIMEOUT_LIMIT}次超时，已停止：{exc}") from exc
+                    self._event("log", f"截图超时（{screenshot_timeouts}/{SCREENSHOT_TIMEOUT_LIMIT}），将重试并重新确认页面")
+                    self._sleep()
+                    continue
+                if screenshot_timeouts:
+                    screenshot_timeouts = 0
+                    self._event("log", "截图恢复，继续当前轮次")
                 self._last_frame = frame
                 self._event("frame", frame=frame)
                 if self._stop.is_set() or self._pause.is_set():
@@ -411,7 +432,7 @@ class BotRunner:
             if not self._stop.is_set():
                 result_message = "发生错误，已停止"
                 try:
-                    path = self._diagnostic(str(exc))
+                    path = self._diagnostic(str(exc), capture_if_missing=screenshot_timeouts == 0)
                     self._event("error", f"{exc}；诊断截图：{path}")
                 except Exception as diagnostic_error:
                     try:
