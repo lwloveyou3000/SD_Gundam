@@ -75,6 +75,98 @@
       ]
     },
     {
+      "name": "sortie_confirm",
+      "label": "编制空位 · 确认出击",
+      "tap": [
+        0.598,
+        0.921
+      ],
+      "templates": [
+        {
+          "name": "body",
+          "path": "sortie_confirm_body.png",
+          "search_roi": [
+            0.4,
+            0.14,
+            0.6,
+            0.245
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        },
+        {
+          "name": "button",
+          "path": "sortie_confirm_button.png",
+          "search_roi": [
+            0.54,
+            0.87,
+            0.67,
+            0.97
+          ],
+          "threshold": 0.87,
+          "method": "gray"
+        },
+        {
+          "name": "cancel",
+          "path": "sortie_confirm_cancel.png",
+          "search_roi": [
+            0.35,
+            0.87,
+            0.455,
+            0.97
+          ],
+          "threshold": 0.84,
+          "method": "gray"
+        }
+      ]
+    },
+    {
+      "name": "sortie_download",
+      "label": "关卡资源 · 下载",
+      "tap": [
+        0.598,
+        0.787
+      ],
+      "templates": [
+        {
+          "name": "body",
+          "path": "sortie_download_body.png",
+          "search_roi": [
+            0.34,
+            0.32,
+            0.66,
+            0.41
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        },
+        {
+          "name": "button",
+          "path": "sortie_download_button.png",
+          "search_roi": [
+            0.54,
+            0.735,
+            0.67,
+            0.84
+          ],
+          "threshold": 0.86,
+          "method": "gray"
+        },
+        {
+          "name": "cancel",
+          "path": "sortie_download_cancel.png",
+          "search_roi": [
+            0.35,
+            0.735,
+            0.465,
+            0.84
+          ],
+          "threshold": 0.83,
+          "method": "gray"
+        }
+      ]
+    },
+    {
       "name": "battle_intro",
       "label": "战斗开始 · TAP TO NEXT",
       "tap": [

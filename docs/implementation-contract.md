@@ -8,13 +8,13 @@ Lead owns assets/profiles/default/, reference preparation, app.py, launchers, re
 - `AdbClient.list_devices(adb_path)` returns `list[Device]`, each with `serial`, `state`, `model` strings.
 - `adb.screenshot()` returns a BGR NumPy image. `adb.tap(x, y)` uses device pixels. `adb.is_game_foreground()` returns bool for `com.bandainamcoent.gget_WW`.
 - `ScreenDetector(profile_dir: str | Path)` reads profile.json and relative template PNG files. `detect(bgr_frame)` returns `Detection(state: str | None, confidence: float, tap: tuple[int,int] | None, details: dict)`. Coordinates are in the original captured frame.
-- `RunConfig(rounds=1, infinite=False, poll_interval=1.0, stable_frames=2, action_cooldown=1.5, transition_timeout=60.0, battle_timeout=900.0, diagnostics_dir=Path('logs'))`.
+- `RunConfig(rounds=1, infinite=False, poll_interval=0.25, stable_frames=2, action_cooldown=0.5, transition_timeout=60.0, battle_timeout=900.0, diagnostics_dir=Path('logs'))`.
 - `BotRunner(adb, detector, config, on_event)` provides `start()`, `run()` (synchronous), `stop()`, `pause()`, `resume()`, `join(timeout=None)`, `running` and `paused` properties. UI callbacks run on a background thread and must not call Tk.
 - `RunEvent(kind, message='', state='', completed=0, frame=None)`; kinds: log, frame, state, progress, finished, error, paused, resumed. `frame` is BGR when provided.
 
 ## Workflow
 
-States are `prepare`, `sortie`, `battle_intro`, `battle`, `score`, `experience`, `reward`. `battle` has tap:null and is observation only. Initial supported pages: selected stage, sortie preparation, battle introduction or an already-running auto battle. Do not count a reward page that was already open before a confirmed battle.
+States are `prepare`, `sortie`, `sortie_confirm`, `sortie_download`, `battle_intro`, `battle`, `score`, `experience`, `reward`. `battle` has tap:null and is observation only. The two explicit sortie dialogs are accepted once each only after a successful sortie or repeat click. A confirmed resource download gets the longer watchdog while waiting for battle. Initial supported pages: selected stage, sortie preparation, battle introduction or an already-running auto battle. Do not count a reward page that was already open before a confirmed battle.
 
 The intro will auto-advance after30 seconds. Recognize and click TAP TO NEXT promptly; observed battle is only a recovery fallback, not a deliberate30-second wait.
 

@@ -21,7 +21,8 @@ from .widgets import GridTreeview
 from .paths import RESOURCE_ROOT
 
 
-STATE_LABELS = {"prepare": "关卡准备", "sortie": "出击准备", "battle_intro": "战斗开始",
+STATE_LABELS = {"prepare": "关卡准备", "sortie": "出击准备", "sortie_confirm": "确认出击",
+                "sortie_download": "关卡资源下载", "battle_intro": "战斗开始",
                 "battle": "正在自动战斗", "score": "分数结算", "experience": "经验结算", "reward": "奖励结算"}
 
 

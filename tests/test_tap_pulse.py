@@ -51,6 +51,18 @@ def test_other_stages_never_become_tap_intro(detector, name):
     assert detector.detect(load(name)).state != "battle_intro"
 
 
+def test_tap_remains_visible_over_a_different_background(detector):
+    frame = load("battle_intro")
+    region = frame[597:692, 409:896]
+    y, x = np.ogrid[:95, :487]
+    backdrop = .15 * x + .93 * y
+    region[:] = np.clip(region.astype(np.float32) + backdrop[..., None], 0, 255).astype(np.uint8)
+    assert detector.detect(frame).state == "battle_intro"
+    # The same bright backdrop without the full prompt cannot authorize a tap.
+    frame[625:675, 545:646] = 140
+    assert detector.detect(frame).tap is None
+
+
 @pytest.mark.parametrize("case", ["wrong_state", "pulse_header", "low_threshold", "not_boolean", "missing_button", "dark_template"])
 def test_foreground_header_cannot_bypass_its_safety_constraints(tmp_path, case):
     profile_dir = tmp_path / "profile"

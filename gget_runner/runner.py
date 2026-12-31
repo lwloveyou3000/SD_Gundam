@@ -21,9 +21,9 @@ if TYPE_CHECKING:
     from .loot import LootSnapshot
 
 
-LABELS = {"prepare": "关卡准备", "sortie": "出击准备", "battle_intro": "战斗开始", "battle": "自动战斗中",
+LABELS = {"prepare": "关卡准备", "sortie": "出击准备", "sortie_confirm": "空位编制出击确认", "sortie_download": "关卡数据下载", "battle_intro": "战斗开始", "battle": "自动战斗中",
           "score": "分数结算", "experience": "经验结算", "reward": "奖励结算"}
-NEXT = {"prepare": "sortie", "sortie": "battle_intro", "battle_intro": "score",
+NEXT = {"prepare": "sortie", "sortie": "battle_intro", "sortie_confirm": "battle_intro", "sortie_download": "battle_intro", "battle_intro": "score",
         "score": "experience", "experience": "reward", "reward": "battle_intro"}
 START_PAGES = {"prepare", "sortie", "battle_intro", "battle"}
 
@@ -32,9 +32,9 @@ START_PAGES = {"prepare", "sortie", "battle_intro", "battle"}
 class RunConfig:
     rounds: int = 1
     infinite: bool = False
-    poll_interval: float = 1.0
+    poll_interval: float = 0.25
     stable_frames: int = 2
-    action_cooldown: float = 1.5
+    action_cooldown: float = 0.5
     transition_timeout: float = 60.0
     battle_timeout: float = 900.0
     diagnostics_dir: Path = Path("logs")
@@ -256,6 +256,9 @@ class BotRunner:
         stable_state = None
         stable_count = 0
         battle_active = False
+        sortie_confirm_allowed = False
+        sortie_download_allowed = False
+        download_waiting = False
         result_message = "已停止"
         try:
             self._event("log", "开始识别关卡；请确保游戏已开启 AUTO")
@@ -304,10 +307,17 @@ class BotRunner:
                             stable_state, stable_count = None, 0
                             continue
                         battle_active = True
+                        sortie_confirm_allowed = False
+                        sortie_download_allowed = False
+                        download_waiting = False
                         expected = "score"
                         phase_started = now
-                        self._event("log", "已识别 TURN / AUTO 战斗标志，等待分数结算")
-                permitted = ready and state != "battle" and (state in START_PAGES if expected is None else state == expected)
+                        self._event("log", "已识别战斗标志，等待分数结算")
+                permitted = ready and state != "battle" and (
+                    (state in START_PAGES if expected is None else state == expected)
+                    or (expected == "battle_intro" and (
+                        (state == "sortie_confirm" and sortie_confirm_allowed)
+                        or (state == "sortie_download" and sortie_download_allowed))))
                 if permitted and now - last_action >= self.config.action_cooldown:
                     self._state = state
                     self._event("state", f"已确认：{LABELS.get(state, state)}")
@@ -351,13 +361,30 @@ class BotRunner:
                     self._event("log", f"已点击：{LABELS.get(state, state)}")
                     last_action = phase_started = time.monotonic()
                     expected = NEXT[state]
+                    if state in {"sortie", "reward"}:
+                        # Only this runner's own sortie/retry action authorizes the
+                        # known launch prompts, once each across pause/resume.
+                        sortie_confirm_allowed = True
+                        sortie_download_allowed = True
+                        download_waiting = False
+                    elif state == "sortie_confirm":
+                        sortie_confirm_allowed = False
+                    elif state == "sortie_download":
+                        sortie_download_allowed = False
+                        download_waiting = True
                     if state == "battle_intro":
                         battle_active = True
+                        sortie_confirm_allowed = False
+                        sortie_download_allowed = False
+                        download_waiting = False
                     stable_state, stable_count = None, 0
                 elif ready and expected == "reward_repeat" and state == "reward" and now - last_action >= self.config.action_cooldown:
                     if self._tap(detection):
                         self._event("log", "已点击：再次挑战")
                         expected = "battle_intro"
+                        sortie_confirm_allowed = True
+                        sortie_download_allowed = True
+                        download_waiting = False
                         last_action = phase_started = time.monotonic()
                         stable_state, stable_count = None, 0
                     else:
@@ -368,8 +395,11 @@ class BotRunner:
                 # confirmed battle and its unrecognized animations get the
                 # longer watchdog without resetting it on every combat frame.
                 waiting_for_battle = expected == "score" and state not in {"prepare", "sortie", "battle_intro"}
-                timeout = self.config.battle_timeout if waiting_for_battle else self.config.transition_timeout
+                waiting_for_download = download_waiting and expected == "battle_intro"
+                timeout = self.config.battle_timeout if waiting_for_battle or waiting_for_download else self.config.transition_timeout
                 if time.monotonic() - phase_started > timeout:
+                    if waiting_for_download:
+                        raise RuntimeError("等待关卡数据下载后进入战斗超时；请检查下载进度或游戏提示")
                     if waiting_for_battle:
                         raise RuntimeError("等待战斗结算超时；请检查 AUTO、体力或游戏提示")
                     if expected == "score":

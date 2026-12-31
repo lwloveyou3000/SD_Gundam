@@ -28,6 +28,7 @@ class _Anchor:
     variants: tuple[tuple[float, np.ndarray, np.ndarray], ...]
     group: int = 0
     foreground_only: bool = False
+    pulse_details: tuple[np.ndarray, ...] = ()
 
 
 def _gray(frame: np.ndarray) -> np.ndarray:
@@ -38,11 +39,19 @@ def _edge(gray: np.ndarray) -> np.ndarray:
     return cv2.Canny(cv2.GaussianBlur(gray, (3, 3), 0), 50, 140)
 
 
+def _text_detail(gray: np.ndarray) -> np.ndarray:
+    """Remove gradual brightness changes behind a fixed text prompt."""
+    return cv2.subtract(gray, cv2.GaussianBlur(gray, (0, 0), 2.5), dtype=cv2.CV_32F)
+
+
 def _white_text(frame: np.ndarray) -> np.ndarray:
     """Keep bright, nearly neutral title strokes instead of their stage backdrop."""
-    colors = frame.astype(np.float32)
-    brightness = np.clip((colors.min(axis=2) - 180.0) / 50.0, 0.0, 1.0)
-    neutrality = np.clip((35.0 - np.ptp(colors, axis=2)) / 20.0, 0.0, 1.0)
+    blue, green, red = cv2.split(frame)
+    darkest = cv2.min(cv2.min(blue, green), red)
+    brightest = cv2.max(cv2.max(blue, green), red)
+    brightness = np.clip((darkest.astype(np.float32) - 180.0) / 50.0, 0.0, 1.0)
+    channel_range = cv2.subtract(brightest, darkest).astype(np.float32)
+    neutrality = np.clip((35.0 - channel_range) / 20.0, 0.0, 1.0)
     return (brightness * neutrality * 255.0).astype(np.uint8)
 
 
@@ -106,8 +115,10 @@ class ScreenDetector:
                 if loaded is None:
                     raise ValueError(f"无法读取模板：{path}")
                 method = template.get("method", "gray")
-                if method not in {"gray", "edge", "white_text"}:
+                if method not in {"gray", "edge", "white_text", "dialog_text"}:
                     raise ValueError(f"不支持的匹配方法：{method}")
+                if method == "dialog_text" and (name not in {"sortie_confirm", "sortie_download"} or anchor_name != "body"):
+                    raise ValueError("dialog_text 只允许用于已知出击弹窗的正文")
                 if method == "white_text" and (name not in {"prepare", "sortie"} or anchor_name != "header"):
                     raise ValueError("white_text 只允许用于 prepare/sortie 的 header 文字模板")
                 foreground_only = template.get("foreground_only", False)
@@ -147,11 +158,17 @@ class ScreenDetector:
                         pixels = _white_text(resized)
                         if np.count_nonzero(pixels >= 230) < 20:
                             raise ValueError(f"模板没有足够的白色文字前景：{path.name}")
+                    elif method == "dialog_text":
+                        # Normalize fine text rendered at different resolutions.
+                        # The original background luminance still has to match.
+                        pixels = gray_pixels = cv2.GaussianBlur(gray_pixels, (7, 7), 0)
                     # Constant templates produce misleading perfect normalized matches.
                     if float(pixels.std()) < 1.0:
                         raise ValueError(f"模板没有足够的文字/边缘特征：{path.name}")
                     variants.append((scale, pixels, gray_pixels))
-                anchors.append(_Anchor(anchor_name, roi, threshold, method, allow_pulse, tuple(variants), group_index, foreground_only))
+                pulse_details = tuple(_text_detail(pixels) for _, pixels, _ in variants) if allow_pulse and method == "gray" else ()
+                anchors.append(_Anchor(anchor_name, roi, threshold, method, allow_pulse, tuple(variants),
+                                       group_index, foreground_only, pulse_details))
             if not anchors:
                 raise ValueError(f"页面 {name} 至少需要一个模板")
             if any(anchor.allow_pulse for anchor in anchors):
@@ -176,10 +193,11 @@ class ScreenDetector:
         ref_width, ref_height = self.reference_size
         if abs((width / height) / (ref_width / ref_height) - 1.0) > 0.03:
             return Detection(None, 0.0, None, {"reason": "截图宽高比与识别配置不符", "size": [width, height]})
-        normalized = cv2.resize(bgr_frame, self.reference_size, interpolation=cv2.INTER_AREA if width > ref_width else cv2.INTER_LINEAR)
+        normalized = bgr_frame if (width, height) == self.reference_size else cv2.resize(
+            bgr_frame, self.reference_size, interpolation=cv2.INTER_AREA if width > ref_width else cv2.INTER_LINEAR)
         gray = _gray(normalized)
         edges = None
-        white_text = None
+        title_regions = {}
         matches = []
         candidates = []
         for state in self.states:
@@ -189,15 +207,20 @@ class ScreenDetector:
             for anchor in state["anchors"]:
                 if anchor.method == "edge" and edges is None:
                     edges = _edge(gray)
-                if anchor.method == "white_text" and white_text is None:
-                    white_text = _white_text(normalized)
-                source = (edges if anchor.method == "edge" else
-                          white_text if anchor.method == "white_text" else gray)
                 left, top, right, bottom = anchor.roi
                 x1, y1 = math.floor(left * ref_width), math.floor(top * ref_height)
                 x2, y2 = math.ceil(right * ref_width), math.ceil(bottom * ref_height)
-                area = source[y1:y2, x1:x2]
                 gray_area = gray[y1:y2, x1:x2]
+                if anchor.method == "white_text":
+                    if anchor.roi not in title_regions:
+                        title_regions[anchor.roi] = _white_text(normalized[y1:y2, x1:x2])
+                    area = title_regions[anchor.roi]
+                elif anchor.method == "edge":
+                    area = edges[y1:y2, x1:x2]
+                elif anchor.method == "dialog_text":
+                    area = gray_area = cv2.GaussianBlur(gray_area, (7, 7), 0)
+                else:
+                    area = gray_area
                 best, location, matched_scale = 0.0, None, None
                 best_metrics = {"correlation": 0.0, "contrast": 0.0, "luminance": 0.0,
                                 "contrast_ratio": 0.0, "mean_delta": 0.0, "visibility_ok": False}
@@ -257,6 +280,27 @@ class ScreenDetector:
                         location = [x1 + position[0], y1 + position[1]]
                         matched_scale = scale
                         best_metrics = metrics
+                if best < anchor.threshold and anchor.pulse_details:
+                    # The regular match keeps its existing behavior. Only TAP
+                    # can use a second, stricter shape match without the backdrop.
+                    detailed = _text_detail(gray_area)
+                    for (scale, _, _), template in zip(anchor.variants, anchor.pulse_details):
+                        th, tw = template.shape
+                        if detailed.shape[0] < th or detailed.shape[1] < tw:
+                            continue
+                        _, correlation, _, (px, py) = cv2.minMaxLoc(
+                            cv2.matchTemplate(detailed, template, cv2.TM_CCOEFF_NORMED))
+                        if not math.isfinite(correlation) or correlation < max(.86, anchor.threshold, best):
+                            continue
+                        detail_patch = detailed[py:py + th, px:px + tw]
+                        contrast_ratio = float(detail_patch.std()) / max(float(template.std()), 1.0)
+                        if not .4 <= contrast_ratio <= 3.0:
+                            continue
+                        best = correlation
+                        location = [x1 + px, y1 + py]
+                        matched_scale = scale
+                        best_metrics = {"correlation": round(correlation, 4), "contrast_ratio": round(contrast_ratio, 4),
+                                        "visibility_ok": True, "detail_match": True}
                 group_scores.setdefault(anchor.group, []).append(best)
                 group_passes[anchor.group] = group_passes.get(anchor.group, True) and best >= anchor.threshold
                 anchor_details.append({"name": anchor.name, "score": round(best, 4), "threshold": anchor.threshold,
