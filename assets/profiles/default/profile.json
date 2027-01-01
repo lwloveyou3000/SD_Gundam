@@ -374,6 +374,362 @@
           }
         ]
       ]
+    },
+    {
+      "name": "sortie_terrain",
+      "label": "地形适性警告 · 确认出击",
+      "tap": [
+        0.598,
+        0.787
+      ],
+      "templates": [
+        {
+          "name": "body",
+          "path": "sortie_terrain_body.png",
+          "search_roi": [
+            0.35,
+            0.28,
+            0.65,
+            0.39
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        },
+        {
+          "name": "button",
+          "path": "sortie_confirm_button.png",
+          "search_roi": [
+            0.54,
+            0.735,
+            0.67,
+            0.84
+          ],
+          "threshold": 0.87,
+          "method": "gray"
+        },
+        {
+          "name": "cancel",
+          "path": "sortie_confirm_cancel.png",
+          "search_roi": [
+            0.35,
+            0.735,
+            0.465,
+            0.84
+          ],
+          "threshold": 0.87,
+          "method": "gray"
+        }
+      ]
+    },
+    {
+      "name": "rank_up",
+      "label": "玩家等级提升 · TAP TO NEXT",
+      "tap": [
+        0.5,
+        0.9
+      ],
+      "templates": [
+        {
+          "name": "header",
+          "path": "rank_up_header.png",
+          "search_roi": [
+            0.34,
+            0.2,
+            0.66,
+            0.3
+          ],
+          "threshold": 0.9,
+          "method": "gray",
+          "foreground_only": true
+        },
+        {
+          "name": "button",
+          "path": "rank_up_button.png",
+          "search_roi": [
+            0.4,
+            0.86,
+            0.6,
+            0.94
+          ],
+          "threshold": 0.86,
+          "method": "gray",
+          "allow_pulse": true
+        }
+      ]
+    },
+    {
+      "name": "update_required",
+      "label": "资料更新 · 需要返回标题",
+      "tap": null,
+      "templates": [
+        {
+          "name": "header",
+          "path": "update_required_header.png",
+          "search_roi": [
+            0.46,
+            0.19,
+            0.54,
+            0.25
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        },
+        {
+          "name": "body",
+          "path": "update_required_body.png",
+          "search_roi": [
+            0.43,
+            0.43,
+            0.56,
+            0.54
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        },
+        {
+          "name": "button",
+          "path": "update_required_button.png",
+          "search_roi": [
+            0.45,
+            0.75,
+            0.55,
+            0.83
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        }
+      ]
+    },
+    {
+      "name": "reward_blocked",
+      "label": "战斗奖励 · 再次出击不可用",
+      "tap": null,
+      "templates": [
+        {
+          "name": "header",
+          "path": "reward_header.png",
+          "search_roi": [
+            0.025,
+            0.09,
+            0.21,
+            0.22
+          ],
+          "threshold": 0.88,
+          "method": "gray"
+        },
+        {
+          "name": "button",
+          "path": "reward_blocked_button.png",
+          "search_roi": [
+            0.62,
+            0.87,
+            0.73,
+            0.96
+          ],
+          "threshold": 0.9,
+          "method": "gray"
+        },
+        {
+          "name": "select_stage",
+          "path": "reward_blocked_select_stage.png",
+          "search_roi": [
+            0.81,
+            0.87,
+            0.93,
+            0.96
+          ],
+          "threshold": 0.89,
+          "method": "gray"
+        }
+      ]
+    },
+    {
+      "name": "date_changed",
+      "label": "日期改变 · 需要返回主画面",
+      "tap": null,
+      "templates": [
+        {
+          "name": "header",
+          "path": "date_changed_header.png",
+          "search_roi": [
+            0.44,
+            0.19,
+            0.56,
+            0.25
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        },
+        {
+          "name": "body",
+          "path": "date_changed_body.png",
+          "search_roi": [
+            0.42,
+            0.43,
+            0.57,
+            0.54
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        },
+        {
+          "name": "button",
+          "path": "date_changed_button.png",
+          "search_roi": [
+            0.44,
+            0.75,
+            0.56,
+            0.83
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        }
+      ]
+    },
+    {
+      "name": "other_login",
+      "label": "其他装置登录 · 需要人工处理",
+      "tap": null,
+      "templates": [
+        {
+          "name": "header",
+          "path": "other_login_header.png",
+          "search_roi": [
+            0.44,
+            0.19,
+            0.56,
+            0.25
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        },
+        {
+          "name": "body",
+          "path": "other_login_body.png",
+          "search_roi": [
+            0.41,
+            0.43,
+            0.59,
+            0.54
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        },
+        {
+          "name": "button",
+          "path": "update_required_button.png",
+          "search_roi": [
+            0.45,
+            0.75,
+            0.55,
+            0.83
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        }
+      ]
+    },
+    {
+      "name": "network_retry",
+      "label": "连线错误 100 · 重试",
+      "tap": [
+        0.598,
+        0.787
+      ],
+      "templates": [
+        {
+          "name": "header",
+          "path": "other_login_header.png",
+          "search_roi": [
+            0.44,
+            0.19,
+            0.56,
+            0.25
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        },
+        {
+          "name": "code",
+          "path": "network_retry_code.png",
+          "search_roi": [
+            0.42,
+            0.4,
+            0.58,
+            0.48
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        },
+        {
+          "name": "body",
+          "path": "network_retry_body.png",
+          "search_roi": [
+            0.35,
+            0.5,
+            0.65,
+            0.57
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        },
+        {
+          "name": "button",
+          "path": "network_retry_button.png",
+          "search_roi": [
+            0.54,
+            0.735,
+            0.67,
+            0.84
+          ],
+          "threshold": 0.87,
+          "method": "gray"
+        },
+        {
+          "name": "back",
+          "path": "update_required_button.png",
+          "search_roi": [
+            0.35,
+            0.75,
+            0.455,
+            0.83
+          ],
+          "threshold": 0.9,
+          "method": "dialog_text"
+        }
+      ]
+    },
+    {
+      "name": "loading",
+      "label": "正在载入 · 不发送操作",
+      "tap": null,
+      "templates": [
+        {
+          "name": "header",
+          "path": "loading_header.png",
+          "search_roi": [
+            0.86,
+            0.92,
+            0.98,
+            0.99
+          ],
+          "threshold": 0.9,
+          "method": "gray",
+          "foreground_only": true
+        },
+        {
+          "name": "spinner",
+          "path": "loading_spinner.png",
+          "search_roi": [
+            0.82,
+            0.91,
+            0.87,
+            0.99
+          ],
+          "threshold": 0.9,
+          "method": "blue_icon"
+        }
+      ]
     }
   ]
 }

@@ -91,7 +91,7 @@ def command_line(args: argparse.Namespace) -> int:
             item["loot"] = event.loot.to_dict()
         event_records.append(item)
         print(json.dumps(item, ensure_ascii=False), flush=True)
-        if event.kind == "error":
+        if event.kind in {"error", "interrupted"}:
             errors.append(event.message)
 
     runner = BotRunner(adb, detector, config, receive, loot_reader=LootReader())

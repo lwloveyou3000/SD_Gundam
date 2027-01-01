@@ -10,6 +10,9 @@ import cv2
 import numpy as np
 
 
+NO_INPUT_STATES = frozenset({"battle", "update_required", "reward_blocked", "date_changed", "other_login", "loading"})
+
+
 @dataclass(frozen=True)
 class Detection:
     state: str | None
@@ -55,6 +58,27 @@ def _white_text(frame: np.ndarray) -> np.ndarray:
     return (brightness * neutrality * 255.0).astype(np.uint8)
 
 
+def _blue_icon(frame: np.ndarray) -> np.ndarray:
+    """Keep the loading ring's blue strokes without its stage artwork."""
+    blue, green, red = (channel.astype(np.float32) for channel in cv2.split(frame))
+    blueness = np.clip((blue - np.maximum(green, red) - 15.0) / 55.0, 0.0, 1.0)
+    brightness = np.clip((blue - 80.0) / 100.0, 0.0, 1.0)
+    return (blueness * brightness * 255.0).astype(np.uint8)
+
+
+def _retry_digits_match(patch: np.ndarray, template: np.ndarray) -> bool:
+    # The shared "错误代码" prefix dominates whole-line correlation. Verify
+    # each glyph of "100" separately at its position in network_retry_code.png.
+    height, width = template.shape
+    for left in (118, 133, 148):
+        columns = slice(round(width * left / 169), round(width * (left + 15) / 169))
+        rows = slice(round(height * 4 / 34), round(height * 30 / 34))
+        score = cv2.matchTemplate(patch[rows, columns], template[rows, columns], cv2.TM_CCOEFF_NORMED)[0, 0]
+        if not math.isfinite(score) or score < .94:
+            return False
+    return True
+
+
 class ScreenDetector:
     def __init__(self, profile_dir: str | Path):
         self.profile_dir = Path(profile_dir).resolve()
@@ -74,16 +98,16 @@ class ScreenDetector:
             seen.add(name)
             raw_tap = item["tap"]
             if raw_tap is None:
-                if name != "battle":
-                    raise ValueError(f"只有 battle 页面可以没有点击位置：{name}")
+                if name not in NO_INPUT_STATES:
+                    raise ValueError(f"只有 battle、update_required、reward_blocked、date_changed、other_login、loading 页面可以没有点击位置：{name}")
                 tap = None
             else:
                 tap = tuple(raw_tap)
                 if len(tap) != 2 or any(not math.isfinite(v) or not 0 <= v <= 1 for v in tap):
                     raise ValueError(f"{name} 的点击位置无效")
-            # A battle profile never grants an input coordinate, even if an
-            # edited profile accidentally contains one.
-            if name == "battle":
+            # Observation/stop states never grant an input coordinate, even if
+            # an edited profile accidentally contains one.
+            if name in NO_INPUT_STATES:
                 tap = None
             anchors = []
             alternatives = item.get("alternative_templates", [])
@@ -106,8 +130,8 @@ class ScreenDetector:
                 allow_pulse = template.get("allow_pulse", False)
                 if not isinstance(allow_pulse, bool):
                     raise ValueError("allow_pulse 必须是布尔值")
-                if allow_pulse and (name != "battle_intro" or anchor_name not in {"button", "action"}):
-                    raise ValueError("allow_pulse 只允许用于 battle_intro 的 button/action 文字模板")
+                if allow_pulse and (name not in {"battle_intro", "rank_up"} or anchor_name not in {"button", "action"}):
+                    raise ValueError("allow_pulse 只允许用于 battle_intro/rank_up 的 button/action 文字模板")
                 path = (self.profile_dir / template["path"]).resolve()
                 if not path.is_relative_to(self.profile_dir):
                     raise ValueError("模板必须位于配置目录内")
@@ -115,17 +139,22 @@ class ScreenDetector:
                 if loaded is None:
                     raise ValueError(f"无法读取模板：{path}")
                 method = template.get("method", "gray")
-                if method not in {"gray", "edge", "white_text", "dialog_text"}:
+                if method not in {"gray", "edge", "white_text", "dialog_text", "blue_icon"}:
                     raise ValueError(f"不支持的匹配方法：{method}")
-                if method == "dialog_text" and (name not in {"sortie_confirm", "sortie_download"} or anchor_name != "body"):
-                    raise ValueError("dialog_text 只允许用于已知出击弹窗的正文")
+                known_dialog_body = name in {"sortie_confirm", "sortie_download", "sortie_terrain"} and anchor_name == "body"
+                known_stop_text = name in {"update_required", "date_changed", "other_login"} and anchor_name in {"header", "body", "button"}
+                known_retry_text = name == "network_retry" and anchor_name in {"header", "body", "code", "back"}
+                if method == "dialog_text" and not (known_dialog_body or known_stop_text or known_retry_text):
+                    raise ValueError("dialog_text 只允许用于已知弹窗的固定文字")
                 if method == "white_text" and (name not in {"prepare", "sortie"} or anchor_name != "header"):
                     raise ValueError("white_text 只允许用于 prepare/sortie 的 header 文字模板")
+                if method == "blue_icon" and (name != "loading" or anchor_name != "spinner"):
+                    raise ValueError("blue_icon 只允许用于 loading 的 spinner 标志")
                 foreground_only = template.get("foreground_only", False)
                 if not isinstance(foreground_only, bool):
                     raise ValueError("foreground_only 必须是布尔值")
-                if foreground_only and (name != "battle_intro" or anchor_name != "header" or method != "gray" or allow_pulse):
-                    raise ValueError("foreground_only 只允许用于 battle_intro 的严格灰度 header")
+                if foreground_only and (name not in {"battle_intro", "rank_up", "loading"} or anchor_name != "header" or method != "gray" or allow_pulse):
+                    raise ValueError("foreground_only 只允许用于 battle_intro/rank_up/loading 的严格灰度 header")
                 roi = tuple(template["search_roi"])
                 if (len(roi) != 4 or any(not math.isfinite(v) or not 0 <= v <= 1 for v in roi)
                         or roi[0] >= roi[2] or roi[1] >= roi[3]):
@@ -135,6 +164,8 @@ class ScreenDetector:
                     raise ValueError("匹配阈值必须介于 0 和 1 之间")
                 if method == "white_text" and threshold < 0.88:
                     raise ValueError("white_text 的字形和前景亮度阈值不得低于 0.88")
+                if method == "blue_icon" and threshold < 0.88:
+                    raise ValueError("blue_icon 的字形和前景亮度阈值不得低于 0.88")
                 if foreground_only and threshold < 0.90:
                     raise ValueError("foreground_only 字形阈值不得低于0.90")
                 variants = []
@@ -158,6 +189,10 @@ class ScreenDetector:
                         pixels = _white_text(resized)
                         if np.count_nonzero(pixels >= 230) < 20:
                             raise ValueError(f"模板没有足够的白色文字前景：{path.name}")
+                    elif method == "blue_icon":
+                        pixels = _blue_icon(resized)
+                        if np.count_nonzero(pixels >= 180) < 20:
+                            raise ValueError(f"模板没有足够的蓝色图标前景：{path.name}")
                     elif method == "dialog_text":
                         # Normalize fine text rendered at different resolutions.
                         # The original background luminance still has to match.
@@ -179,9 +214,10 @@ class ScreenDetector:
                            and not anchor.allow_pulse for anchor in anchors):
                     raise ValueError("white_text 标题必须包含严格检查外观的 button 模板")
             if any(anchor.foreground_only for anchor in anchors):
+                companion_names = {"spinner"} if name == "loading" else {"button", "action"}
                 if sum(anchor.foreground_only for anchor in anchors) != 1 or not any(
-                        anchor.name in {"button", "action"} and anchor.method in {"gray", "edge"} for anchor in anchors):
-                    raise ValueError("foreground_only 标志必须单独设置，并伴随TAP字形验证")
+                        anchor.name in companion_names and anchor.method in {"gray", "edge", "blue_icon"} for anchor in anchors):
+                    raise ValueError("foreground_only 标志必须单独设置，并伴随TAP字形或载入图标验证")
             self.states.append({"name": name, "label": item.get("label", name), "tap": tap, "anchors": anchors})
         if not self.states:
             raise ValueError("配置没有任何页面模板")
@@ -198,6 +234,7 @@ class ScreenDetector:
         gray = _gray(normalized)
         edges = None
         title_regions = {}
+        icon_regions = {}
         matches = []
         candidates = []
         for state in self.states:
@@ -205,6 +242,10 @@ class ScreenDetector:
             group_passes = {}
             anchor_details = []
             for anchor in state["anchors"]:
+                # Failing a required anchor rules out its group. Other groups
+                # and other pages still run, so ambiguity always blocks taps.
+                if group_passes.get(anchor.group) is False:
+                    continue
                 if anchor.method == "edge" and edges is None:
                     edges = _edge(gray)
                 left, top, right, bottom = anchor.roi
@@ -215,6 +256,10 @@ class ScreenDetector:
                     if anchor.roi not in title_regions:
                         title_regions[anchor.roi] = _white_text(normalized[y1:y2, x1:x2])
                     area = title_regions[anchor.roi]
+                elif anchor.method == "blue_icon":
+                    if anchor.roi not in icon_regions:
+                        icon_regions[anchor.roi] = _blue_icon(normalized[y1:y2, x1:x2])
+                    area = icon_regions[anchor.roi]
                 elif anchor.method == "edge":
                     area = edges[y1:y2, x1:x2]
                 elif anchor.method == "dialog_text":
@@ -243,34 +288,48 @@ class ScreenDetector:
                     contrast_ceiling = 2.2 if anchor.allow_pulse else 1.8
                     visibility_ok = 0.4 <= ratio <= contrast_ceiling and luminance >= 0.5
                     foreground_luminance = None
+                    absolute_luminance = None
                     if anchor.foreground_only:
                         foreground = gray_template >= 200
                         foreground_ratio = float(gray_patch[foreground].mean()) / max(float(gray_template[foreground].mean()), 1.0)
                         foreground_luminance = min(foreground_ratio, 1.0 / foreground_ratio) if foreground_ratio > 0 else 0.0
-                        visibility_ok = math.isfinite(foreground_luminance) and foreground_luminance >= .85
+                        foreground_floor = anchor.threshold if state["name"] in {"rank_up", "loading"} else .85
+                        visibility_ok = math.isfinite(foreground_luminance) and foreground_luminance >= foreground_floor
                         score = correlation if visibility_ok else 0.0
-                    elif anchor.method == "white_text":
-                        # The title backdrop belongs to the stage. Check only
+                    elif anchor.method in {"white_text", "blue_icon"}:
+                        # The anchor backdrop belongs to the stage. Check only
                         # bright stroke cores for unchanged foreground opacity;
                         # normalized shape alone could accept a dimmed modal.
-                        foreground = template >= 230
+                        foreground = template >= (230 if anchor.method == "white_text" else 180)
                         foreground_ratio = float(gray_patch[foreground].mean()) / max(
                             float(gray_template[foreground].mean()), 1.0)
                         foreground_luminance = min(foreground_ratio, 1.0 / foreground_ratio) if foreground_ratio > 0 else 0.0
                         visibility_ok = foreground_luminance >= anchor.threshold
                         score = min(correlation, foreground_luminance)
                     elif anchor.allow_pulse:
-                        # The intro's label pulses independently of its fixed
-                        # AUTO/header. Retain text-shape matching and a visible
+                        # The TAP label pulses independently of its fixed
+                        # title/header. Retain text-shape matching and a visible
                         # contrast floor; every companion anchor remains strict.
                         score = correlation if visibility_ok else 0.0
                     else:
                         score = min(correlation, contrast, luminance)
+                        if (state["name"] == "network_retry" and anchor.name == "code"
+                                and score >= anchor.threshold and not _retry_digits_match(gray_patch, gray_template)):
+                            score = 0.0
+                        if state["name"] == "reward_blocked":
+                            # Its disabled repeat label is already dark. An
+                            # additional modal dim must not be mistaken for the
+                            # same disabled control at a nearby template scale.
+                            brightness_ratio = float(gray_patch.mean()) / max(float(gray_template.mean()), 1.0)
+                            absolute_luminance = min(brightness_ratio, 1.0 / brightness_ratio) if brightness_ratio > 0 else 0.0
+                            score = min(score, absolute_luminance)
                     metrics = {"correlation": round(float(correlation), 4), "contrast": round(contrast, 4),
                                "luminance": round(luminance, 4), "contrast_ratio": round(ratio, 4),
                                "mean_delta": round(mean_delta, 4), "visibility_ok": visibility_ok}
                     if foreground_luminance is not None:
                         metrics["foreground_luminance"] = round(foreground_luminance, 4)
+                    if absolute_luminance is not None:
+                        metrics["absolute_luminance"] = round(absolute_luminance, 4)
                     if math.isfinite(correlation) and correlation > raw_best_correlation:
                         raw_best_correlation = correlation
                         raw_best = {**metrics, "score": round(float(score), 4), "scale": scale,

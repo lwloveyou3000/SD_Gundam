@@ -124,6 +124,8 @@ class LootReader:
         self._card_mask = self._load(asset_dir / "card-mask.png", cv2.IMREAD_GRAYSCALE)
         self._card_templates = tuple(self._load(asset_dir / f"card-{i}.png", cv2.IMREAD_GRAYSCALE)
                                      for i in range(6))
+        self._captured_frame = self._load(asset_dir / "card-captured.png", cv2.IMREAD_GRAYSCALE)
+        self._captured_label = self._load(asset_dir / "captured-label.png", cv2.IMREAD_GRAYSCALE)
         self._multiplier = self._load(asset_dir / "multiplier.png", cv2.IMREAD_GRAYSCALE)
         self._coin_signature = self._signature(self._load(asset_dir / "coin.png", cv2.IMREAD_COLOR))
         self._items: list[tuple[str, str, np.ndarray]] = []
@@ -158,7 +160,7 @@ class LootReader:
         edges = cv2.Canny(frame, 50, 150)[135:550, 40:1240]
         height, width = self._card_mask.shape
         scores = np.zeros((edges.shape[0] - height + 1, edges.shape[1] - width + 1), np.float32)
-        for template in self._card_templates:
+        for template in (*self._card_templates, self._captured_frame):
             match = cv2.matchTemplate(edges, template, cv2.TM_CCORR_NORMED, mask=self._card_mask)
             match[~np.isfinite(match)] = 0
             np.maximum(scores, match, out=scores)
@@ -170,6 +172,19 @@ class LootReader:
             cards.append((x + 40, y + 135))
             scores[max(0, y - 70):y + 71, max(0, x - 70):x + 71] = 0
         return sorted(cards, key=lambda card: (round(card[1] / 60), card[0]))
+
+    def _is_captured_unit(self, frame: np.ndarray, gray: np.ndarray, x: int, y: int) -> bool:
+        # A level is not a quantity. Only the captured-unit frame together with
+        # the explicit capture label establishes that this card represents one
+        # unit; unreadable ordinary rewards must retain unknown quantities.
+        if not self._anchor(gray, self._captured_label,
+                            (max(0, x - 3), y + 108, x + 111, y + 135)):
+            return False
+        height, width = self._captured_frame.shape
+        edges = cv2.Canny(frame, 50, 150)[y:y + height, x:x + width]
+        score = cv2.matchTemplate(edges, self._captured_frame, cv2.TM_CCORR_NORMED,
+                                  mask=self._card_mask)[0, 0]
+        return bool(np.isfinite(score) and score >= self._CARD_THRESHOLD)
 
     @staticmethod
     def _signature(icon: np.ndarray) -> np.ndarray:
@@ -329,6 +344,9 @@ class LootReader:
             # Full cards are display-only: their frame, quantity and bonus badge
             # never enter the item signature or alter identity across rounds.
             png = self._png(self._display_icon(frame, x, y))
+            if self._is_captured_unit(frame, gray, x, y):
+                drops.append(LootDrop(item_id, name, 1, png))
+                continue
             try:
                 quantity, confidence = self._quantity(frame[y + 77:y + 100, x + 8:x + 96], item_id == "coin")
             except Exception as exc:

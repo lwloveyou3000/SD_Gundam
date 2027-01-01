@@ -175,7 +175,7 @@ def test_start_initializes_reader_in_background_and_passes_it_to_runner(window, 
         calls.append(('reader', threading.current_thread().name))
         return reader
     def create_runner(*args, **kwargs):
-        calls.append(('runner', kwargs['loot_reader']))
+        calls.append(('runner', kwargs['loot_reader'], args[2].pause_on_interruption))
         return SimpleNamespace(start=lambda: None)
     monkeypatch.setattr(ui, 'LootReader', create_reader)
     monkeypatch.setattr(ui, 'BotRunner', create_runner)
@@ -186,7 +186,22 @@ def test_start_initializes_reader_in_background_and_passes_it_to_runner(window, 
     worker = threading.Thread(target=jobs[0], name='preflight-test')
     worker.start()
     worker.join()
-    assert calls == [('reader', 'preflight-test'), ('runner', reader)]
+    assert calls == [('reader', 'preflight-test'), ('runner', reader, True)]
+
+
+def test_automatic_pause_keeps_the_run_controllable_and_displays_reason(window):
+    window._active = True
+    window._runner = SimpleNamespace()
+    window._target = 3
+    window._runner_event(loot_event(1, snapshot(drop())))
+    window._runner_event(RunEvent('paused', '请检查体力和关卡次数', 'reward_blocked', 1))
+    assert window.status.get() == '已暂停' and window.page.get() == '再次出击不可用'
+    assert '请检查体力' in window.log_text.get('1.0', 'end')
+    assert '1 / 3' in window.count.get() and window.loot_ledger.rounds == 1
+    assert window.resume_button.instate(['!disabled']) and window.stop_button.instate(['!disabled'])
+    assert window.start_button.instate(['disabled']) and window.pause_button.instate(['disabled'])
+    window._runner_event(RunEvent('resumed', '已恢复', 'reward_blocked', 1))
+    assert window.loot_ledger.rounds == 1 and window.pause_button.instate(['!disabled'])
 
 
 @pytest.mark.parametrize('size', [(900, 680), (820, 580)])

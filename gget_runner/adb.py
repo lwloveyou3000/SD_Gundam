@@ -22,6 +22,10 @@ class AdbTimeoutError(AdbError):
     """The command's outcome is unknown; only read operations may be retried."""
 
 
+class AdbDisconnectedError(AdbError):
+    """The selected serial is offline or no longer present."""
+
+
 @dataclass(frozen=True)
 class Device:
     serial: str
@@ -46,7 +50,10 @@ def _command(adb_path: str | Path, arguments: list[str], timeout: float = 15.0) 
         raise AdbError(f"ADB 执行失败：{exc}") from exc
     if result.returncode:
         reason = result.stderr.decode("utf-8", errors="replace").strip()
-        raise AdbError(f"ADB 返回错误 ({result.returncode})：{reason[:500]}")
+        message = f"ADB 返回错误 ({result.returncode})：{reason[:500]}"
+        if re.search(r"(?im)^error:\s*(?:device(?: '[^']+')? (?:not found|offline)|no devices/emulators found)\s*$", reason):
+            raise AdbDisconnectedError(message)
+        raise AdbError(message)
     return result.stdout
 
 

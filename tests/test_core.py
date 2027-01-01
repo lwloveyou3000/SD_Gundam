@@ -18,7 +18,9 @@ from gget_runner.runner import BotRunner, RunConfig
 from gget_runner.vision import Detection, ScreenDetector
 
 
-PAGES = [None, "prepare", "sortie", "battle_intro", "score", "experience", "reward", "battle"]
+PAGES = [None, "prepare", "sortie", "battle_intro", "score", "experience", "reward", "battle",
+         "sortie_confirm", "sortie_terrain", "sortie_download", "rank_up", "reward_blocked",
+         "date_changed", "other_login", "update_required", "network_retry", "loading"]
 TAPS = {state: (index * 10, index * 10) for index, state in enumerate(PAGES) if state}
 
 
@@ -212,7 +214,7 @@ def test_supported_start_pages(tmp_path, start):
     assert not any(e.kind == "error" for e in events)
 
 
-@pytest.mark.parametrize("start", ["reward", "score", "experience"])
+@pytest.mark.parametrize("start", ["sortie_confirm", "sortie_terrain", "sortie_download"])
 def test_unsupported_start_never_counts_or_clicks(tmp_path, start):
     runner, adb, events = make_runner(tmp_path, repeated(start))
     runner.run()

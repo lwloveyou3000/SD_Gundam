@@ -14,16 +14,15 @@ from PIL import Image, ImageTk
 
 from .adb import AdbClient
 from .loot import LootLedger, LootReader
-from .runner import BotRunner, RunConfig
+from .runner import BotRunner, LABELS, RunConfig
 from .settings import AppSettings, MAX_ROUNDS, load_settings, save_settings
 from .vision import ScreenDetector
 from .widgets import GridTreeview
 from .paths import RESOURCE_ROOT
 
 
-STATE_LABELS = {"prepare": "关卡准备", "sortie": "出击准备", "sortie_confirm": "确认出击",
-                "sortie_download": "关卡资源下载", "battle_intro": "战斗开始",
-                "battle": "正在自动战斗", "score": "分数结算", "experience": "经验结算", "reward": "奖励结算"}
+STATE_LABELS = {**LABELS, "sortie_confirm": "确认出击", "sortie_download": "关卡资源下载",
+                "battle": "正在自动战斗"}
 
 
 class RunnerWindow:
@@ -321,7 +320,7 @@ class RunnerWindow:
                 if not adb.is_game_foreground():
                     raise RuntimeError("游戏不在前台；请返回游戏并处理弹窗后重新开始")
                 detector = ScreenDetector(RESOURCE_ROOT / "assets" / "profiles" / "default")
-                config = RunConfig(rounds=settings.rounds, infinite=settings.infinite,
+                config = RunConfig(rounds=settings.rounds, infinite=settings.infinite, pause_on_interruption=True,
                                    diagnostics_dir=self.project_root / "logs")
                 reader = LootReader()
                 runner = BotRunner(adb, detector, config, lambda event: self._post("runner", event),
